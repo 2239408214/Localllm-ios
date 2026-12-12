@@ -35,7 +35,7 @@ enum LlamaEngineError: LocalizedError {
     case contextCreationFailed
     case modelNotLoaded
     case tokenizationFailed
-    case decodeFailed(Int32)
+    case decodeFailed(code: Int32, promptTokens: Int, contextSize: Int32)
 
     var errorDescription: String? {
         switch self {
@@ -53,8 +53,8 @@ enum LlamaEngineError: LocalizedError {
             return "尚未加载模型"
         case .tokenizationFailed:
             return "提示词分词失败"
-        case .decodeFailed(let code):
-            return "推理失败（llama_decode 返回 \(code)），可能是上下文已满或内存不足"
+        case .decodeFailed(let code, let promptTokens, let contextSize):
+            return "推理失败：llama_decode 返回 \(code)（prompt \(promptTokens) tokens，上下文上限 \(contextSize)）"
         }
     }
 }
@@ -275,15 +275,22 @@ final class LlamaEngine: @unchecked Sendable {
                 startPos: Int32(consumed),
                 logitsIndex: isLastChunk ? chunk.count - 1 : nil
             )
-            let rc = llama_decode(context, batch)
-            if rc != 0 { throw LlamaEngineError.decodeFailed(rc) }
+            var rc = llama_decode(context, batch)
+            if rc != 0, consumed == 0 {
+                // 兜底：第一块失败时清一次 KV 再重试，排除残留状态导致的 invalid batch
+                llama_memory_clear(llama_get_memory(context), true)
+                rc = llama_decode(context, batch)
+            }
+            if rc != 0 {
+                throw LlamaEngineError.decodeFailed(code: rc, promptTokens: promptTokens.count, contextSize: nCtx)
+            }
             consumed = end
         }
 
         // 2) 采样链：重复惩罚 → top-k → top-p → 温度 → 分布采样
         var chainParams = llama_sampler_chain_default_params()
         guard let chain = llama_sampler_chain_init(chainParams) else {
-            throw LlamaEngineError.decodeFailed(-1)
+            throw LlamaEngineError.decodeFailed(code: -1, promptTokens: 0, contextSize: nCtx)
         }
         defer { llama_sampler_free(chain) }
 
@@ -318,7 +325,9 @@ final class LlamaEngine: @unchecked Sendable {
 
             fillBatch(&batch, tokens: [token], startPos: nCur, logitsIndex: 0)
             let rc = llama_decode(context, batch)
-            if rc != 0 { throw LlamaEngineError.decodeFailed(rc) }
+            if rc != 0 {
+                throw LlamaEngineError.decodeFailed(code: rc, promptTokens: promptTokens.count, contextSize: nCtx)
+            }
             nCur += 1
         }
 
