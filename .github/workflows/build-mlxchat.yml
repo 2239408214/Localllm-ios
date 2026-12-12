@@ -52,6 +52,14 @@ jobs:
             -scheme MLXChatExample \
             -clonedSourcePackagesDirPath "$PWD/../build/SourcePackages"
 
+      - name: Diagnose target
+        working-directory: upstream
+        run: |
+          xcodebuild -list -project mlx-swift-examples.xcodeproj 2>&1 | tail -25
+          xcodebuild -showBuildSettings -project mlx-swift-examples.xcodeproj \
+            -scheme MLXChatExample -destination 'generic/platform=iOS' 2>&1 \
+            | grep -E "IPHONEOS_DEPLOYMENT_TARGET|SUPPORTED_PLATFORMS|SDKROOT|PRODUCT_BUNDLE_IDENTIFIER" | head -20
+
       - name: Archive
         working-directory: upstream
         run: |
@@ -69,7 +77,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGN_ENTITLEMENTS="" \
-            | tee ../build/archive.log | tail -n 60
+            2>&1 | tee ../build/archive.log | tail -n 80
 
       - name: Package ipa
         run: |
