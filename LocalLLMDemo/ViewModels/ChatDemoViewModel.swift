@@ -21,6 +21,8 @@ final class ChatDemoViewModel: ObservableObject {
     @Published var isLoadingModel: Bool = false
     @Published var isModelLoaded: Bool = false
     @Published var statusText: String = "尚未加载 .gguf 模型"
+    /// Documents 里发现的 .gguf（按体积从大到小）
+    @Published var localModels: [URL] = []
 
     /// 上下文长度。1.5B q4 在 4GB 运存机型上 2048 比较稳。
     var contextSize: Int32 = 2048
@@ -78,9 +80,12 @@ final class ChatDemoViewModel: ObservableObject {
             .store(in: &cancellables)
     }
 
-    /// 启动时优先加载上次用过的模型，其次 documents/model.gguf。
+    /// 启动时依次尝试：上次用过的模型 → model.gguf → Documents 里体积最大的 .gguf。
     func loadDefaultModelIfExists() {
         guard !isModelLoaded, !isLoadingModel else { return }
+
+        refreshLocalModels()
+
         if let path = UserDefaults.standard.string(forKey: Self.lastModelPathKey),
            FileManager.default.fileExists(atPath: path) {
             loadModelAsync(from: URL(fileURLWithPath: path))
@@ -88,7 +93,31 @@ final class ChatDemoViewModel: ObservableObject {
         }
         if FileManager.default.fileExists(atPath: defaultModelURL.path) {
             loadModelAsync(from: defaultModelURL)
+            return
         }
+        // 装过 / 下过的模型文件名不一定是 model.gguf，直接扫目录
+        if let largest = localModels.first {
+            loadModelAsync(from: largest)
+        }
+    }
+
+    /// 扫描 Documents 下的所有 .gguf，按体积降序。
+    func refreshLocalModels() {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let contents = (try? FileManager.default.contentsOfDirectory(
+            at: documents,
+            includingPropertiesForKeys: [.fileSizeKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+
+        localModels = contents
+            .filter { $0.pathExtension.lowercased() == "gguf" }
+            .sorted { fileSize($0) > fileSize($1) }
+    }
+
+    func fileSize(_ url: URL) -> Int64 {
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey])
+        return Int64(values?.fileSize ?? 0)
     }
 
     func importAndLoadModel(from pickedURL: URL) {

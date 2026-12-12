@@ -36,6 +36,7 @@ struct ModelDownloadView: View {
                     modelPicker
                     modelCard
                     statusCard
+                    localModelsCard
                     actionRow
                     storageRow
                     privacyNote
@@ -49,7 +50,10 @@ struct ModelDownloadView: View {
             } message: {
                 Text(alertMessage)
             }
-            .onAppear { refreshDiskSpace() }
+            .onAppear {
+                refreshDiskSpace()
+                chatViewModel.refreshLocalModels()
+            }
             .onChange(of: scenePhase) { phase in
                 if phase == .background {
                     downloader.handleDidEnterBackground()
@@ -190,6 +194,67 @@ struct ModelDownloadView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 列出 Documents 里已有的 .gguf，点一下直接加载（不依赖下载状态）
+    private var localModelsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("本机模型")
+                    .font(.subheadline.bold())
+                Spacer()
+                Button("刷新") {
+                    chatViewModel.refreshLocalModels()
+                }
+                .font(.caption)
+            }
+
+            if chatViewModel.localModels.isEmpty {
+                Text("Documents 里还没找到 .gguf 文件")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(chatViewModel.localModels, id: \.self) { url in
+                    Button {
+                        chatViewModel.loadModelAsync(from: url)
+                    } label: {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(url.lastPathComponent)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Text(byteText(chatViewModel.fileSize(url)))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 4)
+                            if chatViewModel.isModelLoaded,
+                               chatViewModel.modelDetailText.contains(url.lastPathComponent) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                            } else {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(chatViewModel.isLoadingModel)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func byteText(_ bytes: Int64) -> String {
+        bytes >= 1_073_741_824
+            ? String(format: "%.2f GB", Double(bytes) / 1_073_741_824)
+            : String(format: "%.0f MB", Double(bytes) / 1_048_576)
     }
 
     private var storageRow: some View {
