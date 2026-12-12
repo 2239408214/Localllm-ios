@@ -50,6 +50,8 @@ jobs:
           xcodebuild -resolvePackageDependencies \
             -project mlx-swift-examples.xcodeproj \
             -scheme MLXChatExample \
+            -skipMacroValidation \
+            -skipPackagePluginValidation \
             -clonedSourcePackagesDirPath "$PWD/../build/SourcePackages"
 
       - name: Diagnose target
@@ -70,6 +72,8 @@ jobs:
             -scheme MLXChatExample \
             -configuration Release \
             -destination 'generic/platform=iOS' \
+            -skipMacroValidation \
+            -skipPackagePluginValidation \
             -archivePath "$PWD/../build/MLXChat.xcarchive" \
             -derivedDataPath "$PWD/../build/DerivedData" \
             -clonedSourcePackagesDirPath "$PWD/../build/SourcePackages" \
