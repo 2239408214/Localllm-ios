@@ -1,0 +1,98 @@
+name: Build MLXChat ipa
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_sha:
+        description: "mlx-swift-examples 的 commit（默认 ef1084dd）"
+        required: false
+        default: "ef1084dd5692611a8758b24b07efdad5404ac3ce"
+
+concurrency:
+  group: mlxchat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select newest Xcode
+        run: |
+          set -e
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Ensure Metal toolchain
+        run: |
+          if ! xcrun -f metal >/dev/null 2>&1; then
+            echo "Metal 工具链缺失，尝试下载（Xcode 26 起需要单独装）"
+            xcodebuild -downloadComponent MetalToolchain || true
+          fi
+          xcrun -f metal || true
+
+      - name: Clone upstream
+        run: |
+          set -e
+          git clone --quiet https://github.com/ml-explore/mlx-swift-examples.git upstream
+          cd upstream
+          git checkout --quiet "${{ inputs.upstream_sha }}"
+          git log --oneline -1
+          ls Applications/MLXChatExample
+
+      - name: Resolve packages
+        working-directory: upstream
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project mlx-swift-examples.xcodeproj \
+            -scheme MLXChatExample \
+            -clonedSourcePackagesDirPath "$PWD/../build/SourcePackages"
+
+      - name: Archive
+        working-directory: upstream
+        run: |
+          set -o pipefail
+          mkdir -p ../build
+          xcodebuild archive \
+            -project mlx-swift-examples.xcodeproj \
+            -scheme MLXChatExample \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/../build/MLXChat.xcarchive" \
+            -derivedDataPath "$PWD/../build/DerivedData" \
+            -clonedSourcePackagesDirPath "$PWD/../build/SourcePackages" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            | tee ../build/archive.log | tail -n 60
+
+      - name: Package ipa
+        run: |
+          APP="$(ls -d build/MLXChat.xcarchive/Products/Applications/*.app | head -1)"
+          echo "APP=$APP"
+          ls -1 "$APP" | head -20
+          rm -rf build/Payload && mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          cd build && zip -qry MLXChat-unsigned.ipa Payload
+          ls -lh MLXChat-unsigned.ipa
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: MLXChat-unsigned-ipa
+          path: build/MLXChat-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlx-build-log
+          path: build/archive.log
+          if-no-files-found: ignore
