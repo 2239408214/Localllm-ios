@@ -240,6 +240,10 @@ final class LlamaEngine: @unchecked Sendable {
         guard let model, let context else { throw LlamaEngineError.modelNotLoaded }
         let vocab = llama_model_get_vocab(model)
 
+        // 每轮都从 position 0 重新喂完整 prompt，所以必须清掉上一轮的 KV 缓存；
+        // 否则新 token 的 position 与残留缓存冲突，llama_decode 会返回 -1（invalid input batch）。
+        llama_memory_clear(llama_get_memory(context), true)
+
         let prompt = buildPromptLocked(messages: messages)
         var promptTokens = try tokenizeLocked(prompt, vocab: vocab, addSpecial: true)
 

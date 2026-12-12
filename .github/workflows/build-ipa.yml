@@ -61,6 +61,22 @@ jobs:
             CODE_SIGN_ENTITLEMENTS="" \
             | tee build/archive.log | tail -n 40
 
+      - name: Verify bundle
+        run: |
+          APP="build/LocalLLMDemo.xcarchive/Products/Applications/LocalLLMDemo.app"
+          echo "== rpaths =="
+          otool -l "$APP/LocalLLMDemo" | grep -A2 LC_RPATH || true
+          echo "== frameworks =="
+          ls -1 "$APP/Frameworks" || true
+          if ! otool -l "$APP/LocalLLMDemo" | grep -q '@executable_path/Frameworks'; then
+            echo "::error::缺少 LC_RPATH @executable_path/Frameworks，装上会闪退"
+            exit 1
+          fi
+          if [ ! -f "$APP/Frameworks/llama.framework/llama" ]; then
+            echo "::error::llama.framework 没有被内嵌"
+            exit 1
+          fi
+
       - name: Package unsigned IPA
         run: |
           APP="build/LocalLLMDemo.xcarchive/Products/Applications/LocalLLMDemo.app"
