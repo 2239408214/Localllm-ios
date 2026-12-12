@@ -30,6 +30,7 @@ final class ChatDemoViewModel: ObservableObject {
     let memoryStore = MemoryStore()
 
     private let engine = LlamaEngine()
+    private lazy var memoryExtractor = MemoryExtractor(engine: engine)
     private let downloader: HFModelDownloadManager
     private let conversationURL: URL
     private var generationTask: Task<Void, Never>?
@@ -216,7 +217,31 @@ final class ChatDemoViewModel: ObservableObject {
     /// 把某条消息存进长期记忆，返回是否新增成功（重复内容会被忽略）。
     @discardableResult
     func remember(_ message: ChatMessage) -> Bool {
-        memoryStore.add(message.content)
+        memoryStore.addManual(message.content)
+    }
+
+    // MARK: 自动记忆
+
+    private func runAutoMemoryExtraction() {
+        guard memoryStore.autoExtractEnabled, engine.isModelLoaded else { return }
+
+        let turns = buildTurns(excludingLast: false)
+        guard let lastUser = turns.last(where: { $0.role == "user" }), lastUser.content.count >= 4 else { return }
+
+        let existing = memoryStore.items.map { $0.text }
+        let extractor = memoryExtractor
+
+        Task { [weak self] in
+            let found = await extractor.extract(recentTurns: turns, existing: existing)
+            guard let self, !found.isEmpty else { return }
+            var added = 0
+            for text in found {
+                if self.memoryStore.addExtracted(text) { added += 1 }
+            }
+            if added > 0 {
+                self.statusText = "自动记住 \(added) 条新信息（共 \(self.memoryStore.enabledCount) 条）"
+            }
+        }
     }
 
     // MARK: 会话持久化
@@ -239,6 +264,11 @@ final class ChatDemoViewModel: ObservableObject {
         isGenerating = false
         generationTask = nil
         saveConversation()
+
+        // 回答结束后，后台抽一次「值得记住的用户信息」，不阻塞界面
+        if index < messages.count, messages[index].role == .assistant, !messages[index].content.isEmpty {
+            runAutoMemoryExtraction()
+        }
         if index < messages.count, messages[index].content.isEmpty {
             messages[index].content = "（没有生成内容，可尝试重新发送）"
         }
@@ -252,13 +282,15 @@ final class ChatDemoViewModel: ObservableObject {
 
     /// 组装送给模型的对话；按字符数截断历史，引擎还会再按 token 截断一次。
     private func buildTurns(excludingLast: Bool) -> [ChatTurn] {
+        let source = excludingLast ? Array(messages.dropLast()) : messages
+        let query = source.last(where: { $0.role == .user })?.content ?? ""
+
         var turns: [ChatTurn] = []
-        let prompt = systemPrompt + memoryStore.promptFragment
+        // 只注入与这轮问题相关的记忆，不是把所有记忆一股脑塞进去
+        let prompt = systemPrompt + memoryStore.promptFragment(for: query)
         if !prompt.isEmpty {
             turns.append(.system(prompt))
         }
-
-        let source = excludingLast ? Array(messages.dropLast()) : messages
         let characterBudget = 6000
         var accumulated = 0
         var recent: [ChatMessage] = []

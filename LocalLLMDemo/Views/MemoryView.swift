@@ -14,27 +14,23 @@ struct MemoryView: View {
         NavigationStack {
             List {
                 Section {
-                    HStack(alignment: .bottom, spacing: 8) {
-                        TextField("例如：我在做一个 iOS 本地大模型 App", text: $draft, axis: .vertical)
-                            .lineLimit(1...3)
-                        Button {
-                            addDraft()
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 24))
+                    Toggle(isOn: $memoryStore.autoExtractEnabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("自动记忆")
+                            Text("每轮回答后自动挑出值得记住的信息，下次相关时自动用上")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(trimmedDraft.isEmpty)
                     }
-                } header: {
-                    Text("新增记忆")
                 } footer: {
-                    Text("一句话一条，最好写「事实」而不是「对话」。比如「我用中文交流」「我在学 Swift」。")
+                    Text("记忆只影响 prompt，不改模型权重。关掉后不再自动学习，已有记忆也不再注入。")
                 }
 
                 Section {
                     if memoryStore.items.isEmpty {
-                        Text("还没有记忆。生成时模型看到的就是空白。")
+                        Text(memoryStore.autoExtractEnabled
+                             ? "还没有记忆。多聊几句，它自己会挑。"
+                             : "自动记忆已关闭。")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -42,9 +38,25 @@ struct MemoryView: View {
                         row(for: item)
                     }
                 } header: {
-                    Text("已记住 \(memoryStore.items.count) 条")
+                    Text("已记住 \(memoryStore.items.count) 条 · 启用 \(memoryStore.enabledCount) 条")
                 } footer: {
-                    Text("每轮对话会把启用中的记忆拼进 system prompt，只影响这一轮，不改模型权重。关掉开关就暂时不用这条。")
+                    Text("点条目右侧的图钉：钉住的每条都会注入；没钉的只在和当前问题相关时才会被捞出来。")
+                }
+
+                Section {
+                    HStack(alignment: .bottom, spacing: 8) {
+                        TextField("也可以手动补一条，例如：我是做后端的", text: $draft, axis: .vertical)
+                            .lineLimit(1...3)
+                        Button {
+                            if memoryStore.addManual(trimmedDraft) { draft = "" }
+                        } label: {
+                            Image(systemName: "plus.circle.fill").font(.system(size: 24))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(trimmedDraft.isEmpty)
+                    }
+                } header: {
+                    Text("手动补充（可选）")
                 }
             }
             .navigationTitle("记忆")
@@ -68,15 +80,30 @@ struct MemoryView: View {
 
     private func row(for item: MemoryItem) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(item.text)
                     .font(.subheadline)
                     .foregroundStyle(item.enabled ? Color.primary : Color.secondary)
-                Text(item.createdAt.formatted(date: .numeric, time: .shortened))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                HStack(spacing: 6) {
+                    Text(item.autoExtracted ? "自动" : "手动")
+                        .font(.caption2)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.secondary.opacity(0.12))
+                        .clipShape(Capsule())
+                    Text(item.createdAt.formatted(date: .numeric, time: .shortened))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
+            Button {
+                memoryStore.setPinned(item, !item.pinned)
+            } label: {
+                Image(systemName: item.pinned ? "pin.fill" : "pin")
+                    .foregroundStyle(item.pinned ? Color.accentColor : Color.secondary)
+            }
+            .buttonStyle(.plain)
             Toggle("", isOn: Binding(
                 get: { item.enabled },
                 set: { memoryStore.setEnabled(item, $0) }
@@ -89,12 +116,12 @@ struct MemoryView: View {
             } label: {
                 Label("删除", systemImage: "trash")
             }
-        }
-    }
-
-    private func addDraft() {
-        if memoryStore.add(trimmedDraft) {
-            draft = ""
+            Button {
+                memoryStore.setPinned(item, !item.pinned)
+            } label: {
+                Label(item.pinned ? "取消钉住" : "钉住", systemImage: item.pinned ? "pin.slash" : "pin")
+            }
+            .tint(.orange)
         }
     }
 }
