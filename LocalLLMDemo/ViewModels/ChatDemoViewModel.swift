@@ -38,7 +38,10 @@ final class ChatDemoViewModel: ObservableObject {
     let memoryStore = MemoryStore()
     /// 联网搜索开关与密钥
     let searchSettings = SearchSettings()
+    /// 网页正文知识库（抓过的页面切块存这里，后续问题也能检索到）
+    let knowledgeBase = KnowledgeBase()
     private let webSearch = WebSearchService()
+    private let pageReader = WebPageReader()
 
     private let engine = LlamaEngine()
     private lazy var memoryExtractor = MemoryExtractor(engine: engine)
@@ -230,18 +233,17 @@ final class ChatDemoViewModel: ObservableObject {
 
             if searchFirst {
                 self.isSearching = true
-                self.statusText = "正在联网检索…"
-                let results = await self.performSearch(query)
+                let outcome = await self.performResearch(query)
                 self.isSearching = false
-                if results.isEmpty {
-                    self.statusText = "没搜到结果，直接作答"
+                usedSearch = outcome.didSearch
+                webContext = outcome.context
+                if !outcome.sources.isEmpty, assistantIndex < self.messages.count {
+                    self.sourcesByMessage[self.messages[assistantIndex].id] = outcome.sources
+                }
+                if outcome.didSearch {
+                    self.statusText = "已读取 \(outcome.pagesRead) 页 · 入库 \(outcome.chunksStored) 段 · 采用 \(outcome.chunksUsed) 段"
                 } else {
-                    usedSearch = true
-                    webContext = WebSearchService.contextBlock(from: results)
-                    if assistantIndex < self.messages.count {
-                        self.sourcesByMessage[self.messages[assistantIndex].id] = results
-                    }
-                    self.statusText = "已参考 \(results.count) 条网页"
+                    self.statusText = "没搜到结果，直接作答"
                 }
             }
 
@@ -264,16 +266,15 @@ final class ChatDemoViewModel: ObservableObject {
         }
     }
 
-    private func performSearch(_ query: String) async -> [WebSearchResult] {
-        do {
-            return try await webSearch.search(
-                query,
-                provider: searchSettings.provider,
-                serperKey: searchSettings.serperKey
-            )
-        } catch {
-            statusText = "联网失败：\(error.localizedDescription)"
-            return []
+    /// 搜索 → 读正文 → 入库 → 检索，返回可以拼进 prompt 的上下文
+    private func performResearch(_ query: String) async -> WebResearchPipeline.Outcome {
+        let pipeline = WebResearchPipeline(search: webSearch, reader: pageReader, knowledgeBase: knowledgeBase)
+        return await pipeline.run(
+            query: query,
+            provider: searchSettings.provider,
+            serperKey: searchSettings.serperKey
+        ) { [weak self] message in
+            self?.statusText = message
         }
     }
 
@@ -386,7 +387,8 @@ final class ChatDemoViewModel: ObservableObject {
         if !prompt.isEmpty {
             turns.append(.system(prompt))
         }
-        let characterBudget = 6000
+        // 有联网资料时把历史压短，给检索块留出上下文
+        let characterBudget = webContext.isEmpty ? 6000 : 700
         var accumulated = 0
         var recent: [ChatMessage] = []
 

@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var searchSettings: SearchSettings
     @ObservedObject var chatViewModel: ChatDemoViewModel
+    @ObservedObject var knowledgeBase: KnowledgeBase
 
     @State private var showKey = false
     @State private var testStatus = ""
@@ -68,6 +69,29 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    HStack {
+                        Text("已存 \(knowledgeBase.chunks.count) 段 · \(knowledgeBase.sourceCount) 个来源")
+                        Spacer()
+                        Button("清空") { knowledgeBase.clear() }
+                            .disabled(knowledgeBase.isEmpty)
+                    }
+                    ForEach(sources, id: \.url) { source in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(source.title)
+                                .font(.caption)
+                                .lineLimit(1)
+                            Text("\(source.count) 段")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("本地知识库")
+                } footer: {
+                    Text("抓取过的网页正文会切成 200 字一段存在本机；以后提问时按相关度检索，不联网也能用上。")
+                }
+
+                Section {
                     Text("联网时，你的问题会被发给搜索引擎。模型推理和对话记录仍然只在本机。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -77,6 +101,29 @@ struct SettingsView: View {
             }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private struct SourceRow: Identifiable {
+        let url: String
+        let title: String
+        let count: Int
+        var id: String { url }
+    }
+
+    private var sources: [SourceRow] {
+        var order: [String] = []
+        var titles: [String: String] = [:]
+        var counts: [String: Int] = [:]
+        for chunk in knowledgeBase.chunks {
+            if titles[chunk.url] == nil {
+                titles[chunk.url] = chunk.title
+                order.append(chunk.url)
+            }
+            counts[chunk.url, default: 0] += 1
+        }
+        return order.prefix(6).map {
+            SourceRow(url: $0, title: titles[$0] ?? $0, count: counts[$0] ?? 0)
         }
     }
 
