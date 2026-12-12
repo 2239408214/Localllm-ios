@@ -23,6 +23,12 @@ final class ChatDemoViewModel: ObservableObject {
     @Published var statusText: String = "尚未加载 .gguf 模型"
     /// Documents 里发现的 .gguf（按体积从大到小）
     @Published var localModels: [URL] = []
+    /// 正在联网检索
+    @Published var isSearching: Bool = false
+    /// 下一条消息强制联网（输入框旁边的小地球）
+    @Published var forceSearchNext: Bool = false
+    /// 每条回复引用的网页
+    @Published var sourcesByMessage: [UUID: [WebSearchResult]] = [:]
 
     /// 上下文长度。1.5B q4 在 4GB 运存机型上 2048 比较稳。
     var contextSize: Int32 = 2048
@@ -30,6 +36,9 @@ final class ChatDemoViewModel: ObservableObject {
 
     /// 长期记忆（事实库），与模型权重无关，只影响 prompt。
     let memoryStore = MemoryStore()
+    /// 联网搜索开关与密钥
+    let searchSettings = SearchSettings()
+    private let webSearch = WebSearchService()
 
     private let engine = LlamaEngine()
     private lazy var memoryExtractor = MemoryExtractor(engine: engine)
@@ -202,12 +211,43 @@ final class ChatDemoViewModel: ObservableObject {
         generationStartDate = Date()
         generatedCharacterCount = 0
 
-        let turns = buildTurns(excludingLast: true)
+        let wantsSearch = forceSearchNext
+            || (searchSettings.autoSearchEnabled && SearchHeuristics.looksRealTime(trimmed))
+        forceSearchNext = false
+        beginReply(at: assistantIndex, query: trimmed, searchFirst: wantsSearch, allowFallback: true)
+    }
+
+    /// 一条回复的完整流程：可选的联网检索 → 生成 → 结束处理（含「答不上来就重搜」）
+    private func beginReply(at assistantIndex: Int, query: String, searchFirst: Bool, allowFallback: Bool) {
+        isGenerating = true
+        let engine = self.engine
 
         generationTask = Task { [weak self] in
             guard let self else { return }
+
+            var webContext = ""
+            var usedSearch = false
+
+            if searchFirst {
+                self.isSearching = true
+                self.statusText = "正在联网检索…"
+                let results = await self.performSearch(query)
+                self.isSearching = false
+                if results.isEmpty {
+                    self.statusText = "没搜到结果，直接作答"
+                } else {
+                    usedSearch = true
+                    webContext = WebSearchService.contextBlock(from: results)
+                    if assistantIndex < self.messages.count {
+                        self.sourcesByMessage[self.messages[assistantIndex].id] = results
+                    }
+                    self.statusText = "已参考 \(results.count) 条网页"
+                }
+            }
+
+            let turns = self.buildTurns(excludingLast: true, webContext: webContext)
             do {
-                for try await piece in self.engine.streamChat(messages: turns, maxTokens: 512) {
+                for try await piece in engine.streamChat(messages: turns, maxTokens: 512) {
                     if Task.isCancelled { break }
                     guard assistantIndex < self.messages.count else { break }
                     self.messages[assistantIndex].content += piece
@@ -220,7 +260,20 @@ final class ChatDemoViewModel: ObservableObject {
                     self.messages[assistantIndex].content += "\n[推理出错：\(error.localizedDescription)]"
                 }
             }
-            self.finishGeneration(at: assistantIndex)
+            self.finishGeneration(at: assistantIndex, query: query, usedSearch: usedSearch, allowFallback: allowFallback)
+        }
+    }
+
+    private func performSearch(_ query: String) async -> [WebSearchResult] {
+        do {
+            return try await webSearch.search(
+                query,
+                provider: searchSettings.provider,
+                serperKey: searchSettings.serperKey
+            )
+        } catch {
+            statusText = "联网失败：\(error.localizedDescription)"
+            return []
         }
     }
 
@@ -289,10 +342,20 @@ final class ChatDemoViewModel: ObservableObject {
         statusText = decoded.isEmpty ? "尚未加载 .gguf 模型" : "已恢复上次会话（\(decoded.count) 条）"
     }
 
-    private func finishGeneration(at index: Int) {
+    private func finishGeneration(at index: Int, query: String, usedSearch: Bool, allowFallback: Bool) {
         isGenerating = false
         generationTask = nil
         saveConversation()
+
+        // 它自己说「我不知道 / 无法获取最新信息」→ 联网搜一次，清空重答（只重试一次）
+        if allowFallback, !usedSearch, searchSettings.autoSearchEnabled,
+           index < messages.count, messages[index].role == .assistant,
+           SearchHeuristics.looksLikeRefusal(messages[index].content) {
+            messages[index].content = ""
+            generatedCharacterCount = 0
+            beginReply(at: index, query: query, searchFirst: true, allowFallback: false)
+            return
+        }
 
         // 回答结束后，后台抽一次「值得记住的用户信息」，不阻塞界面
         if index < messages.count, messages[index].role == .assistant, !messages[index].content.isEmpty {
@@ -310,13 +373,16 @@ final class ChatDemoViewModel: ObservableObject {
     }
 
     /// 组装送给模型的对话；按字符数截断历史，引擎还会再按 token 截断一次。
-    private func buildTurns(excludingLast: Bool) -> [ChatTurn] {
+    private func buildTurns(excludingLast: Bool, webContext: String = "") -> [ChatTurn] {
         let source = excludingLast ? Array(messages.dropLast()) : messages
         let query = source.last(where: { $0.role == .user })?.content ?? ""
 
         var turns: [ChatTurn] = []
         // 只注入与这轮问题相关的记忆，不是把所有记忆一股脑塞进去
-        let prompt = systemPrompt + memoryStore.promptFragment(for: query)
+        var prompt = systemPrompt + memoryStore.promptFragment(for: query)
+        if !webContext.isEmpty {
+            prompt += "\n\n" + webContext
+        }
         if !prompt.isEmpty {
             turns.append(.system(prompt))
         }

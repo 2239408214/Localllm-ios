@@ -21,6 +21,9 @@ struct ContentView: View {
 
             MemoryView(memoryStore: chatViewModel.memoryStore)
                 .tabItem { Label("记忆", systemImage: "brain") }
+
+            SettingsView(searchSettings: chatViewModel.searchSettings, chatViewModel: chatViewModel)
+                .tabItem { Label("设置", systemImage: "gearshape") }
         }
     }
 }

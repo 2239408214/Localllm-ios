@@ -135,6 +135,37 @@ struct ChatDemoView: View {
 
     @ViewBuilder
     private func messageRow(_ message: ChatMessage) -> some View {
+        VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 4) {
+            bubble(for: message)
+            if message.role == .assistant,
+               let sources = viewModel.sourcesByMessage[message.id], !sources.isEmpty {
+                sourceList(sources)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sourceList(_ sources: [WebSearchResult]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("参考资料")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            ForEach(sources.prefix(5)) { result in
+                if let url = URL(string: result.url) {
+                    Link(destination: url) {
+                        Text("· \(result.title)")
+                            .font(.caption2)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .padding(.leading, 6)
+        .padding(.trailing, 24)
+    }
+
+    @ViewBuilder
+    private func bubble(for message: ChatMessage) -> some View {
         HStack {
             if message.role == .user { Spacer(minLength: 48) }
             Text(message.content.isEmpty ? "…" : message.content)
@@ -168,6 +199,15 @@ struct ChatDemoView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            Button {
+                viewModel.forceSearchNext.toggle()
+            } label: {
+                Image(systemName: viewModel.forceSearchNext ? "globe.americas.fill" : "globe")
+                    .font(.system(size: 21))
+                    .foregroundStyle(viewModel.forceSearchNext ? Color.accentColor : Color.secondary)
+            }
+            .padding(.bottom, 6)
+
             TextField("输入消息…", text: $viewModel.inputText, axis: .vertical)
                 .lineLimit(1...5)
                 .padding(.horizontal, 10)
