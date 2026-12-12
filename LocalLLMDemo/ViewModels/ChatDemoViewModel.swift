@@ -1,0 +1,247 @@
+import Combine
+import Foundation
+import SwiftUI
+
+struct ChatMessage: Identifiable, Equatable {
+    enum Role: Equatable {
+        case user
+        case assistant
+    }
+
+    let id = UUID()
+    let role: Role
+    var content: String
+}
+
+@MainActor
+final class ChatDemoViewModel: ObservableObject {
+    @Published var messages: [ChatMessage] = []
+    @Published var inputText: String = ""
+    @Published var isGenerating: Bool = false
+    @Published var isLoadingModel: Bool = false
+    @Published var isModelLoaded: Bool = false
+    @Published var statusText: String = "尚未加载 .gguf 模型"
+
+    /// 上下文长度。1.5B q4 在 4GB 运存机型上 2048 比较稳。
+    var contextSize: Int32 = 2048
+    var systemPrompt: String = "你是一个运行在 iPhone 本地的小助手，回答简洁、准确，用中文。"
+
+    private let engine = LlamaEngine()
+    private let downloader: HFModelDownloadManager
+    private var generationTask: Task<Void, Never>?
+    private var cancellables = Set<AnyCancellable>()
+    private static let lastModelPathKey = "lastModelPath"
+    private var lastLoadedModelURL: URL?
+    private var loadedModelName: String?
+    private var generationStartDate: Date?
+    private var generatedCharacterCount = 0
+
+    init(downloader: HFModelDownloadManager) {
+        self.downloader = downloader
+        bindDownloader()
+    }
+
+    // MARK: 模型
+
+    var defaultModelURL: URL {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        return documents.appendingPathComponent("model.gguf")
+    }
+
+    var modelDetailText: String {
+        guard isModelLoaded else { return "未加载" }
+        let name = loadedModelName ?? "model.gguf"
+        return "\(name) · \(engine.contextSize) ctx"
+    }
+
+    private func bindDownloader() {
+        downloader.$state
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] state in
+                guard let self else { return }
+                guard case .completed(let url) = state else { return }
+                if self.isModelLoaded,
+                   self.lastLoadedModelURL?.standardizedFileURL == url.standardizedFileURL {
+                    return
+                }
+                self.statusText = "下载完成，正在加载 \(url.lastPathComponent)…"
+                self.loadModelAsync(from: url)
+            }
+            .store(in: &cancellables)
+    }
+
+    /// 启动时优先加载上次用过的模型，其次 documents/model.gguf。
+    func loadDefaultModelIfExists() {
+        guard !isModelLoaded, !isLoadingModel else { return }
+        if let path = UserDefaults.standard.string(forKey: Self.lastModelPathKey),
+           FileManager.default.fileExists(atPath: path) {
+            loadModelAsync(from: URL(fileURLWithPath: path))
+            return
+        }
+        if FileManager.default.fileExists(atPath: defaultModelURL.path) {
+            loadModelAsync(from: defaultModelURL)
+        }
+    }
+
+    func importAndLoadModel(from pickedURL: URL) {
+        let didAccess = pickedURL.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { pickedURL.stopAccessingSecurityScopedResource() }
+        }
+
+        do {
+            let destination = defaultModelURL
+            let parent = destination.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: pickedURL, to: destination)
+            loadModelAsync(from: destination)
+        } catch {
+            statusText = "复制模型失败：\(error.localizedDescription)"
+        }
+    }
+
+    func loadModelAsync(from url: URL) {
+        guard !isLoadingModel else { return }
+        stopGenerating()
+        isLoadingModel = true
+        isModelLoaded = false
+        statusText = "正在加载模型：\(url.lastPathComponent)…"
+
+        let engine = self.engine
+        let contextSize = self.contextSize
+        Task { [weak self] in
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try engine.loadModel(at: url, contextSize: contextSize)
+                }.value
+
+                guard let self else { return }
+                self.lastLoadedModelURL = url
+                self.loadedModelName = "\(url.lastPathComponent) · \(engine.modelDescription)"
+                self.isLoadingModel = false
+                self.isModelLoaded = true
+                self.statusText = "已加载：\(url.lastPathComponent)"
+                UserDefaults.standard.set(url.path, forKey: Self.lastModelPathKey)
+            } catch {
+                guard let self else { return }
+                self.lastLoadedModelURL = nil
+                self.loadedModelName = nil
+                self.isLoadingModel = false
+                self.isModelLoaded = false
+                self.statusText = error.localizedDescription
+            }
+        }
+    }
+
+    func unloadModel() {
+        stopGenerating()
+        engine.unloadModel()
+        isModelLoaded = false
+        lastLoadedModelURL = nil
+        loadedModelName = nil
+        statusText = "已卸载模型"
+    }
+
+    // MARK: 对话
+
+    var canSend: Bool {
+        isModelLoaded && !isLoadingModel && !isGenerating
+            && !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func sendMessage() {
+        let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, isModelLoaded, !isLoadingModel, !isGenerating else { return }
+
+        inputText = ""
+        messages.append(ChatMessage(role: .user, content: trimmed))
+
+        let assistantIndex = messages.count
+        messages.append(ChatMessage(role: .assistant, content: ""))
+        isGenerating = true
+        generationStartDate = Date()
+        generatedCharacterCount = 0
+
+        let turns = buildTurns(excludingLast: true)
+
+        generationTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                for try await piece in self.engine.streamChat(messages: turns, maxTokens: 512) {
+                    if Task.isCancelled { break }
+                    guard assistantIndex < self.messages.count else { break }
+                    self.messages[assistantIndex].content += piece
+                    self.generatedCharacterCount += piece.count
+                }
+            } catch is CancellationError {
+                // 用户点了停止
+            } catch {
+                if assistantIndex < self.messages.count {
+                    self.messages[assistantIndex].content += "\n[推理出错：\(error.localizedDescription)]"
+                }
+            }
+            self.finishGeneration(at: assistantIndex)
+        }
+    }
+
+    func stopGenerating() {
+        generationTask?.cancel()
+        generationTask = nil
+        guard isGenerating else { return }
+        isGenerating = false
+        if let last = messages.last, last.role == .assistant, last.content.isEmpty {
+            messages[messages.count - 1].content = "（已停止生成）"
+        }
+    }
+
+    func clearConversation() {
+        stopGenerating()
+        messages.removeAll()
+        generationStartDate = nil
+        generatedCharacterCount = 0
+    }
+
+    private func finishGeneration(at index: Int) {
+        isGenerating = false
+        generationTask = nil
+        if index < messages.count, messages[index].content.isEmpty {
+            messages[index].content = "（没有生成内容，可尝试重新发送）"
+        }
+        if let start = generationStartDate {
+            let seconds = Date().timeIntervalSince(start)
+            let cps = seconds > 0.2 ? Double(generatedCharacterCount) / seconds : 0
+            statusText = String(format: "生成完成 · %.1f 字/秒", cps)
+            generationStartDate = nil
+        }
+    }
+
+    /// 组装送给模型的对话；按字符数截断历史，引擎还会再按 token 截断一次。
+    private func buildTurns(excludingLast: Bool) -> [ChatTurn] {
+        var turns: [ChatTurn] = []
+        if !systemPrompt.isEmpty {
+            turns.append(.system(systemPrompt))
+        }
+
+        let source = excludingLast ? Array(messages.dropLast()) : messages
+        let characterBudget = 6000
+        var accumulated = 0
+        var recent: [ChatMessage] = []
+
+        for message in source.reversed() {
+            accumulated += message.content.count
+            if accumulated > characterBudget && !recent.isEmpty { break }
+            recent.append(message)
+        }
+
+        for message in recent.reversed() {
+            switch message.role {
+            case .user: turns.append(.user(message.content))
+            case .assistant: turns.append(.assistant(message.content))
+            }
+        }
+        return turns
+    }
+}
