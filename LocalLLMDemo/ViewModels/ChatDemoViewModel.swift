@@ -2,13 +2,13 @@ import Combine
 import Foundation
 import SwiftUI
 
-struct ChatMessage: Identifiable, Equatable {
-    enum Role: Equatable {
+struct ChatMessage: Identifiable, Equatable, Codable {
+    enum Role: String, Codable {
         case user
         case assistant
     }
 
-    let id = UUID()
+    var id = UUID()
     let role: Role
     var content: String
 }
@@ -26,8 +26,12 @@ final class ChatDemoViewModel: ObservableObject {
     var contextSize: Int32 = 2048
     var systemPrompt: String = "你是一个运行在 iPhone 本地的小助手，回答简洁、准确，用中文。"
 
+    /// 长期记忆（事实库），与模型权重无关，只影响 prompt。
+    let memoryStore = MemoryStore()
+
     private let engine = LlamaEngine()
     private let downloader: HFModelDownloadManager
+    private let conversationURL: URL
     private var generationTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
     private static let lastModelPathKey = "lastModelPath"
@@ -38,7 +42,10 @@ final class ChatDemoViewModel: ObservableObject {
 
     init(downloader: HFModelDownloadManager) {
         self.downloader = downloader
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        self.conversationURL = documents.appendingPathComponent("conversation.json")
         bindDownloader()
+        loadConversation()
     }
 
     // MARK: 模型
@@ -194,6 +201,7 @@ final class ChatDemoViewModel: ObservableObject {
         isGenerating = false
         if let last = messages.last, last.role == .assistant, last.content.isEmpty {
             messages[messages.count - 1].content = "（已停止生成）"
+            saveConversation()
         }
     }
 
@@ -202,11 +210,35 @@ final class ChatDemoViewModel: ObservableObject {
         messages.removeAll()
         generationStartDate = nil
         generatedCharacterCount = 0
+        saveConversation()
+    }
+
+    /// 把某条消息存进长期记忆，返回是否新增成功（重复内容会被忽略）。
+    @discardableResult
+    func remember(_ message: ChatMessage) -> Bool {
+        memoryStore.add(message.content)
+    }
+
+    // MARK: 会话持久化
+
+    private func saveConversation() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted]
+        guard let data = try? encoder.encode(messages) else { return }
+        try? data.write(to: conversationURL, options: .atomic)
+    }
+
+    private func loadConversation() {
+        guard let data = try? Data(contentsOf: conversationURL),
+              let decoded = try? JSONDecoder().decode([ChatMessage].self, from: data) else { return }
+        messages = decoded
+        statusText = decoded.isEmpty ? "尚未加载 .gguf 模型" : "已恢复上次会话（\(decoded.count) 条）"
     }
 
     private func finishGeneration(at index: Int) {
         isGenerating = false
         generationTask = nil
+        saveConversation()
         if index < messages.count, messages[index].content.isEmpty {
             messages[index].content = "（没有生成内容，可尝试重新发送）"
         }
@@ -221,8 +253,9 @@ final class ChatDemoViewModel: ObservableObject {
     /// 组装送给模型的对话；按字符数截断历史，引擎还会再按 token 截断一次。
     private func buildTurns(excludingLast: Bool) -> [ChatTurn] {
         var turns: [ChatTurn] = []
-        if !systemPrompt.isEmpty {
-            turns.append(.system(systemPrompt))
+        let prompt = systemPrompt + memoryStore.promptFragment
+        if !prompt.isEmpty {
+            turns.append(.system(prompt))
         }
 
         let source = excludingLast ? Array(messages.dropLast()) : messages

@@ -18,6 +18,9 @@ struct ContentView: View {
 
             ModelDownloadView(downloader: downloader, chatViewModel: chatViewModel)
                 .tabItem { Label("模型", systemImage: "square.and.arrow.down") }
+
+            MemoryView(memoryStore: chatViewModel.memoryStore)
+                .tabItem { Label("记忆", systemImage: "brain") }
         }
     }
 }

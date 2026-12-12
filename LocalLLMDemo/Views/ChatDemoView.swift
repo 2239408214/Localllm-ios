@@ -148,6 +148,20 @@ struct ChatDemoView: View {
                 )
                 .foregroundStyle(message.role == .user ? Color.white : Color.primary)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contextMenu {
+                    Button {
+                        viewModel.remember(message)
+                    } label: {
+                        Label("记住这条", systemImage: "brain")
+                    }
+                    .disabled(viewModel.memoryStore.items.contains { $0.text == message.content })
+
+                    Button {
+                        UIPasteboard.general.string = message.content
+                    } label: {
+                        Label("复制", systemImage: "doc.on.doc")
+                    }
+                }
             if message.role == .assistant { Spacer(minLength: 48) }
         }
     }
