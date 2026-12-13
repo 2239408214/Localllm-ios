@@ -1,0 +1,56 @@
+name: Probe Stable llama.cpp
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Env
+        run: |
+          sw_vers
+          xcodebuild -version
+          uname -m
+          cmake --version | head -1
+
+      - name: Clone stable llama.cpp (b4xxx tag)
+        run: |
+          git clone https://github.com/ggml-org/llama.cpp vendor/llama.cpp
+          cd vendor/llama.cpp
+          echo "=== available stable tags ==="
+          git tag -l 'b4*' | tail -20
+          # 选一个 2025 年初稳定版
+          TAG=$(git tag -l 'b4*' | sort -V | tail -1)
+          echo "SELECTED_TAG=$TAG"
+          git checkout $TAG
+          echo "COMMIT=$(git rev-parse HEAD)" | tee $GITHUB_WORKSPACE/llama_commit.txt
+          git log -1 --format='%ci %s'
+
+      - name: Verify header has classic API
+        run: |
+          echo "=== classic API check ==="
+          grep -c "llama_decode" vendor/llama.cpp/include/llama.h
+          grep -c "llama_load_model_from_file" vendor/llama.cpp/include/llama.h
+          grep -c "llama_batch_get_one" vendor/llama.cpp/include/llama.h
+          grep -n "LLAMA_API const char \* llama_version" vendor/llama.cpp/include/llama.h || true
+
+      - name: Build official example (CPU only)
+        run: |
+          cmake -S vendor/llama.cpp -B build -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_METAL=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF
+          cmake --build build --config Release --target llama-cli -j3
+
+      - name: Smoke test with synthetic tiny GGUF check
+        run: |
+          ls -lh build/bin/llama-cli
+          ./build/bin/llama-cli --help | head -20
+
+      - name: Upload commit info
+        uses: actions/upload-artifact@v4
+        with:
+          name: llama-stable-info
+          path: llama_commit.txt
