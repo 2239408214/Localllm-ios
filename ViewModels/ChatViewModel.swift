@@ -67,7 +67,7 @@ final class ChatViewModel {
                 let elapsed = max(Date().timeIntervalSince(start), 0.001)
                 switch result {
                 case .failure(let e):
-                    self.errorMessage = e
+                    self.errorMessage = e.localizedDescription
                     self.diagnostics = bridge.lastDiagnostics
                 case .success(let text):
                     if !text.isEmpty {
