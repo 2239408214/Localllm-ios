@@ -43,14 +43,14 @@ static NSError *Err(NSString *msg) {
         @"<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\n%@<|im_end|>\n<|im_start|>assistant\n", user];
 }
 
-- (BOOL)loadModelAtPath:(NSString *)path contextLength:(int32_t)ctx error:(NSError **)error {
+- (BOOL)loadModelAtPath:(NSString *)path contextLength:(int32_t)ctx {
     [self unload];
     NSMutableString *d = [NSMutableString string];
     L(d, @"load path=%@", path);
     struct llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = 0; // 纯 CPU（与最小测试一致）
     _model = llama_model_load_from_file([path fileSystemRepresentation], mp);
-    if (!_model) { _lastDiagnostics=d; if(error)*error=Err(@"模型加载失败（NULL）"); return NO; }
+    if (!_model) { _lastDiagnostics=d; return NO; }
     _vocab = llama_model_get_vocab(_model);
 
     struct llama_context_params cp = llama_context_default_params();
@@ -60,7 +60,7 @@ static NSError *Err(NSString *msg) {
     cp.n_threads_batch = 4;
     _ctx = llama_init_from_model(_model, cp);
     if (!_ctx) { llama_model_free(_model); _model=nullptr; _vocab=nullptr;
-        _lastDiagnostics=d; if(error)*error=Err(@"上下文创建失败"); return NO; }
+        _lastDiagnostics=d; return NO; }
     L(d, @"loaded ok n_ctx=%u n_batch=%u n_vocab=%d",
       llama_n_ctx(_ctx), llama_n_ubatch(_ctx), llama_vocab_n_tokens(_vocab));
     _lastDiagnostics = d;
@@ -156,7 +156,7 @@ static NSError *Err(NSString *msg) {
     NSMutableString *log = [NSMutableString string];
     L(log, @"=== v2 MINIMAL TEST ===");
     L(log, @"HEADER SESSION=%d STATE=%d (expect 9/2)", LLAMA_SESSION_VERSION, LLAMA_STATE_SEQ_VERSION);
-    if (![self loadModelAtPath:path contextLength:1024 error:nil]) { [log appendString:@"load failed\n"]; return log; }
+    if (![self loadModelAtPath:path contextLength:1024]) { [log appendString:@"load failed\n"]; return log; }
     NSString *prompt = [LlamaBridge qwenPromptForUser:@"你好，请只用一句话介绍自己。"];
     NSString *out = [self generateWithPrompt:prompt maxTokens:64 temperature:0 topP:1
         onToken:^(NSString *t){} cancelCheck:^BOOL{return NO;} error:nil];
