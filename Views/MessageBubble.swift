@@ -11,7 +11,7 @@ struct MessageBubble: View {
                 .foregroundStyle(m.role=="user" ? .white : .primary)
                 .clipShape(RoundedRectangle(cornerRadius:16))
                 .textSelection(.enabled)
-            if m.role!="user" { Spacer(minLength:40) }
+            if m.role != "user" { Spacer(minLength:40) }
         }
     }
 }
