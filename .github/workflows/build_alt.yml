@@ -1,0 +1,33 @@
+name: Build v10 IPA alt
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate --spec project.yml
+      - name: Build
+        run: |
+          xcodebuild -project LocalLLMApp.xcodeproj -scheme LocalLLMApp \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Package IPA
+        run: |
+          APP=$(find DerivedData -type d -name LocalLLMApp.app -path '*Release-iphoneos*' | head -1)
+          test -n "$APP" || { echo "APP not found"; exit 1; }
+          mkdir -p Payload && cp -R "$APP" Payload/
+          codesign --force --deep --sign - Payload/LocalLLMApp.app
+          zip -qr LocalLLMApp-v2.ipa Payload
+          ls -lh LocalLLMApp-v2.ipa
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: LocalLLMApp-v2-IPA
+          path: LocalLLMApp-v2.ipa
+          if-no-files-found: error
