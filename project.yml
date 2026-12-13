@@ -1,7 +1,7 @@
 name: LocalLLMApp
 options:
   deploymentTarget: "17.0"
-  bundleIdPrefix: com.local.v6
+  bundleIdPrefix: com.local.v7
 targets:
   LocalLLMApp:
     type: application
