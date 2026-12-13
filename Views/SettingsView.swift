@@ -13,6 +13,15 @@ struct SettingsView: View {
                 VStack(alignment:.leading) { Text(String(format:"Top-P：%.2f", s.topP))
                     Slider(value:.init(get:{s.topP},set:{s.setTopP($0)}), in:0...1, step:0.05) }
             }
+            Section("破甲模块") {
+                Toggle("启用破甲模块", isOn: .init(
+                    get: { s.breakArmorEnabled },
+                    set: { s.setBreakArmorEnabled($0) }
+                ))
+                Text(s.breakArmorEnabled ? "破甲模块已开启" : "破甲模块已关闭")
+                    .font(.caption)
+                    .foregroundStyle(s.breakArmorEnabled ? .green : .secondary)
+            }
             Section("说明") { Text("修改参数后，重新加载模型生效。推理固定走 CPU。").font(.caption).foregroundStyle(.secondary) }
         }
     }
