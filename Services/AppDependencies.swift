@@ -65,9 +65,9 @@ final class AppDependencies {
     /// generate 也走同一个串行队列（由 ChatViewModel 调用）。
     func generate(prompt: String, parameters: GenerationParameters,
                   onToken: @escaping @Sendable (String) -> Void,
-                  cancelCheck: @escaping @Sendable () -> Bool) async -> Result<String, String> {
+                  cancelCheck: @escaping @Sendable () -> Bool) async -> Result<String, Error> {
         let bridge = self.bridge
-        return await withCheckedContinuation { (c: CheckedContinuation<Result<String,String>,Never>) in
+        return await withCheckedContinuation { (c: CheckedContinuation<Result<String,Error>,Never>) in
             llamaQueue.async {
                 do {
                     let out = try bridge.generate(withPrompt: prompt,
@@ -76,7 +76,7 @@ final class AppDependencies {
                         onToken: onToken, cancelCheck: cancelCheck)
                     c.resume(returning: .success(out ?? ""))
                 } catch let e as NSError {
-                    c.resume(returning: .failure(e.localizedDescription))
+                    c.resume(returning: .failure(e))
                 }
             }
         }
