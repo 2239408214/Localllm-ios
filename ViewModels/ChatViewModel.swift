@@ -48,26 +48,17 @@ final class ChatViewModel {
         let bridge = deps.bridge
 
         genTask = Task { [weak self] in
-            let result: Result<String,Error> = await withCheckedContinuation { (c: CheckedContinuation<Result<String,Error>,Never>) in
-                DispatchQueue.global(qos:.userInitiated).async {
-                    do {
-                        let out = try bridge.generate(withPrompt: prompt, maxTokens:Int32(p.maxTokens),
-                            temperature:p.temperature, topP:p.topP,
-                            onToken:{ t in Task { @MainActor [weak self] in self?.streamingText += t } },
-                            cancelCheck:{ false })
-                        c.resume(returning:.success(out ?? ""))
-                    } catch let e as NSError {
-                        c.resume(returning:.failure(GenError.failed(e.localizedDescription)))
-                    }
-                }
-            }
+            // 走 AppDependencies 的串行队列，避免与 load/unload/自动加载并发冲突。
+            let result = await deps.generate(prompt: prompt, parameters: p,
+                onToken: { t in Task { @MainActor [weak self] in self?.streamingText += t } },
+                cancelCheck: { false })
             await MainActor.run {
                 guard let self else {return}
                 self.isGenerating = false
                 let elapsed = max(Date().timeIntervalSince(start), 0.001)
                 switch result {
                 case .failure(let e):
-                    self.errorMessage = e.localizedDescription
+                    self.errorMessage = e
                     self.diagnostics = bridge.lastDiagnostics
                 case .success(let text):
                     if !text.isEmpty {
