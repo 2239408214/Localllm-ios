@@ -41,7 +41,7 @@ jobs:
       - name: Build official example (CPU only)
         run: |
           cmake -S vendor/llama.cpp -B build -DCMAKE_BUILD_TYPE=Release \
-            -DGGML_METAL=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF
+            -DGGML_METAL=OFF -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF
           cmake --build build --config Release --target llama-cli -j3
 
       - name: Smoke test with synthetic tiny GGUF check
