@@ -1,0 +1,97 @@
+import Foundation
+import Observation
+import SwiftData
+
+@MainActor
+@Observable
+final class ChatViewModel {
+    var inputText = ""
+    var isGenerating = false
+    var streamingText = ""
+    var errorMessage: String?
+    var diagnostics: String?
+    var lastTokensPerSecond: Double?
+
+    private let ctx: ModelContext
+    private let conversation: Conversation
+    private let deps: AppDependencies
+    private var genTask: Task<Void,Never>?
+
+    init(ctx: ModelContext, conversation: Conversation, deps: AppDependencies) {
+        self.ctx=ctx; self.conversation=conversation; self.deps=deps
+    }
+    var canSend: Bool { !inputText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !isGenerating }
+
+    func send() async {
+        let text = inputText.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !text.isEmpty, !isGenerating else {return}
+        inputText = ""
+
+        let first = !conversation.messages.contains { $0.role=="user" }
+        let um = ChatMessage(role:"user", content:text)
+        um.conversation = conversation
+        ctx.insert(um)
+        if first { conversation.title = String(Array(text).prefix(16)) }
+        conversation.updatedAt = Date()
+        try? ctx.save()
+
+        guard deps.isLoaded else {
+            errorMessage = "请先到「模型」页加载模型"
+            return
+        }
+        isGenerating = true; streamingText = ""; diagnostics = nil
+        let prompt = qwenPrompt(text)
+        let p = deps.settings.parameters
+        let start = Date()
+        let bridge = deps.bridge
+
+        genTask = Task { [weak self] in
+            let result: Result<String,String> = await withCheckedContinuation { (c: CheckedContinuation<Result<String,String>,Never>) in
+                DispatchQueue.global(qos:.userInitiated).async {
+                    var err: NSError?
+                    let out = bridge.generateWithPrompt(prompt, maxTokens:Int32(p.maxTokens),
+                        temperature:p.temperature, topP:p.topP,
+                        onToken:{ t in Task { @MainActor [weak self] in self?.streamingText += t } },
+                        cancelCheck:{ false }, error:&err)
+                    if let e = err { c.resume(returning:.failure(e.localizedDescription)) }
+                    else { c.resume(returning:.success(out ?? "")) }
+                }
+            }
+            await MainActor.run {
+                guard let self else {return}
+                self.isGenerating = false
+                let elapsed = max(Date().timeIntervalSince(start), 0.001)
+                switch result {
+                case .failure(let e):
+                    self.errorMessage = e
+                    self.diagnostics = bridge.lastDiagnostics
+                case .success(let text):
+                    if !text.isEmpty {
+                        let am = ChatMessage(role:"assistant", content:text,
+                            tokenCount:text.count, elapsed:elapsed)
+                        am.conversation = self.conversation
+                        self.ctx.insert(am)
+                        self.conversation.updatedAt = Date()
+                        try? self.ctx.save()
+                        self.lastTokensPerSecond = Double(text.count)/elapsed
+                        self.streamingText = ""
+                    }
+                }
+            }
+        }
+    }
+
+    func stop() {
+        genTask?.cancel(); genTask=nil
+        isGenerating=false
+        if !streamingText.isEmpty {
+            let am = ChatMessage(role:"assistant", content:streamingText)
+            am.conversation = conversation; ctx.insert(am); try? ctx.save()
+            streamingText=""
+        }
+    }
+
+    private func qwenPrompt(_ user: String) -> String {
+        "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\n\(user)<|im_end|>\n<|im_start|>assistant\n"
+    }
+}
