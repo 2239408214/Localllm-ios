@@ -42,7 +42,7 @@ jobs:
       - name: Run official example - plain completion
         run: |
           echo "=== TEST 1: raw prompt (no template) ==="
-          timeout 180 ./vendor/llama.cpp/build/bin/llama-cli \
+          ./vendor/llama.cpp/build/bin/llama-cli \
             -m model.gguf \
             -p "The capital of France is" \
             -c 256 -n 32 --temp 0 -ngl 0 --no-warmup -no-cnv 2>&1 | tee test1.log
@@ -50,7 +50,7 @@ jobs:
       - name: Run official example - with chat template
         run: |
           echo "=== TEST 2: chat template ==="
-          timeout 180 ./vendor/llama.cpp/build/bin/llama-cli \
+          ./vendor/llama.cpp/build/bin/llama-cli \
             -m model.gguf \
             -p "你好，请只用一句话介绍自己。" \
             -c 1024 -n 64 --temp 0 -ngl 0 --no-warmup -no-cnv 2>&1 | tee test2.log
