@@ -18,10 +18,16 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGGML_METAL=OFF -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF
           cmake --build build --config Release --target llama-cli -j3
 
-      - name: Download Qwen2.5-0.5B Q4_K_M
+      - name: Download Qwen2.5-0.5B Q4_K_M (resume loop)
         run: |
-          curl -L --retry 3 -o model.gguf \
-            "https://modelscope.cn/models/second-state/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf"
+          URL="https://modelscope.cn/models/second-state/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf"
+          for i in $(seq 1 15); do
+            echo "download attempt $i"
+            curl -L -C - --retry 2 --connect-timeout 30 -o model.gguf "$URL" && break
+            sz=$(stat -f%z model.gguf 2>/dev/null || echo 0)
+            echo "current size: $sz, retrying..."
+            sleep 2
+          done
           ls -lh model.gguf
           echo "SHA256: $(shasum -a 256 model.gguf | awk '{print $1}')"
 
