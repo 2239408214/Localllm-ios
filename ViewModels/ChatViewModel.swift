@@ -2,6 +2,8 @@ import Foundation
 import Observation
 import SwiftData
 
+private enum GenError: LocalizedError { case failed(String); var errorDescription: String? { switch self { case .failed(let m): return m } } }
+
 @MainActor
 @Observable
 final class ChatViewModel {
@@ -46,7 +48,7 @@ final class ChatViewModel {
         let bridge = deps.bridge
 
         genTask = Task { [weak self] in
-            let result: Result<String,String> = await withCheckedContinuation { (c: CheckedContinuation<Result<String,String>,Never>) in
+            let result: Result<String,Error> = await withCheckedContinuation { (c: CheckedContinuation<Result<String,Error>,Never>) in
                 DispatchQueue.global(qos:.userInitiated).async {
                     do {
                         let out = try bridge.generateWithPrompt(prompt, maxTokens:Int32(p.maxTokens),
@@ -55,7 +57,7 @@ final class ChatViewModel {
                             cancelCheck:{ false })
                         c.resume(returning:.success(out ?? ""))
                     } catch let e as NSError {
-                        c.resume(returning:.failure(e.localizedDescription))
+                        c.resume(returning:.failure(GenError.failed(e.localizedDescription)))
                     }
                 }
             }
