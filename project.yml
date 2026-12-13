@@ -10,6 +10,10 @@ targets:
     sources:
       - path: App
       - path: src
+      - path: Models
+      - path: Services
+      - path: ViewModels
+      - path: Views
       - path: vendor/out/include
         headerVisibility: public
     settings:
