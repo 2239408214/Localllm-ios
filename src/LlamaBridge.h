@@ -9,7 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL isLoaded;
 
 /// 加载模型（纯 CPU），ctx 指定上下文长度。成功返回 YES。
-- (BOOL)loadModelAtPath:(NSString *)path contextLength:(int32_t)ctx error:(NSError **)error;
+- (BOOL)loadModelAtPath:(NSString *)path contextLength:(int32_t)ctx;
 
 /// 卸载并释放模型/上下文。
 - (void)unload;
