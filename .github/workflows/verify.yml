@@ -1,0 +1,53 @@
+name: Verify GGUF on Mac
+
+on:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone & build llama.cpp b4999
+        run: |
+          git clone https://github.com/ggml-org/llama.cpp vendor/llama.cpp
+          cd vendor/llama.cpp && git checkout b4999
+          echo "COMMIT=$(git rev-parse HEAD)" | tee $GITHUB_WORKSPACE/commit.txt
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGGML_METAL=OFF -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF
+          cmake --build build --config Release --target llama-cli -j3
+
+      - name: Download Qwen2.5-0.5B Q4_K_M
+        run: |
+          curl -L --retry 3 -o model.gguf \
+            "https://modelscope.cn/models/second-state/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf"
+          ls -lh model.gguf
+          echo "SHA256: $(shasum -a 256 model.gguf | awk '{print $1}')"
+
+      - name: Run official example - plain completion
+        run: |
+          echo "=== TEST 1: raw prompt (no template) ==="
+          ./vendor/llama.cpp/build/bin/llama-cli \
+            -m model.gguf \
+            -p "The capital of France is" \
+            -c 256 -n 32 --temp 0 -ngl 0 --no-warmup 2>&1 | tee test1.log
+
+      - name: Run official example - with chat template
+        run: |
+          echo "=== TEST 2: chat template ==="
+          ./vendor/llama.cpp/build/bin/llama-cli \
+            -m model.gguf \
+            -p "你好，请只用一句话介绍自己。" \
+            -c 1024 -n 64 --temp 0 -ngl 0 --no-warmup 2>&1 | tee test2.log
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-verify-logs
+          path: |
+            commit.txt
+            test1.log
+            test2.log
+          if-no-files-found: warn
