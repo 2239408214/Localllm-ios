@@ -48,13 +48,15 @@ final class ChatViewModel {
         genTask = Task { [weak self] in
             let result: Result<String,String> = await withCheckedContinuation { (c: CheckedContinuation<Result<String,String>,Never>) in
                 DispatchQueue.global(qos:.userInitiated).async {
-                    var err: NSError?
-                    let out = bridge.generateWithPrompt(prompt, maxTokens:Int32(p.maxTokens),
-                        temperature:p.temperature, topP:p.topP,
-                        onToken:{ t in Task { @MainActor [weak self] in self?.streamingText += t } },
-                        cancelCheck:{ false }, error:&err)
-                    if let e = err { c.resume(returning:.failure(e.localizedDescription)) }
-                    else { c.resume(returning:.success(out ?? "")) }
+                    do {
+                        let out = try bridge.generateWithPrompt(prompt, maxTokens:Int32(p.maxTokens),
+                            temperature:p.temperature, topP:p.topP,
+                            onToken:{ t in Task { @MainActor [weak self] in self?.streamingText += t } },
+                            cancelCheck:{ false })
+                        c.resume(returning:.success(out ?? ""))
+                    } catch let e as NSError {
+                        c.resume(returning:.failure(e.localizedDescription))
+                    }
                 }
             }
             await MainActor.run {
