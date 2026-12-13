@@ -51,7 +51,7 @@ final class ChatViewModel {
             let result: Result<String,Error> = await withCheckedContinuation { (c: CheckedContinuation<Result<String,Error>,Never>) in
                 DispatchQueue.global(qos:.userInitiated).async {
                     do {
-                        let out = try bridge.generateWithPrompt(prompt, maxTokens:Int32(p.maxTokens),
+                        let out = try bridge.generate(withPrompt: prompt, maxTokens:Int32(p.maxTokens),
                             temperature:p.temperature, topP:p.topP,
                             onToken:{ t in Task { @MainActor [weak self] in self?.streamingText += t } },
                             cancelCheck:{ false })
