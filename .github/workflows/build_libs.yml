@@ -1,0 +1,47 @@
+name: Build iOS llama libs (b4999 CPU)
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone b4999
+        run: |
+          git clone https://github.com/ggml-org/llama.cpp vendor/llama.cpp
+          cd vendor/llama.cpp && git checkout b4999
+          echo "COMMIT=$(git rev-parse HEAD)" | tee $GITHUB_WORKSPACE/commit.txt
+      - name: Configure iOS
+        run: |
+          cmake -S vendor/llama.cpp -B ios-build -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DGGML_METAL=OFF -DGGML_NATIVE=OFF \
+            -DBUILD_SHARED_LIBS=OFF -DLLAMA_CURL=OFF \
+            -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF \
+            -DCMAKE_BUILD_TYPE=Release
+      - name: Build static libs
+        run: cmake --build ios-build --config Release --target llama -j3
+      - name: Stage libs + headers
+        run: |
+          mkdir -p out/lib out/include
+          find ios-build -type f -name "*.a" -exec cp {} out/lib/ \;
+          cp vendor/llama.cpp/include/llama.h out/include/
+          cp vendor/llama.cpp/include/llama-cpp.h out/include/ 2>/dev/null || true
+          for h in ggml.h ggml-cpu.h ggml-backend.h ggml-alloc.h ggml-cpp.h gguf.h ggml-opt.h; do
+            cp vendor/llama.cpp/ggml/include/$h out/include/ 2>/dev/null || true
+          done
+          ls -lh out/lib/
+          echo "classic decode count: $(grep -c llama_decode out/include/llama.h)"
+          echo "classic batch count: $(grep -c llama_batch_get_one out/include/llama.h)"
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: llama-ios-libs-b4999
+          path: |
+            out/lib/*.a
+            out/include/*.h
+            commit.txt
+          if-no-files-found: error
