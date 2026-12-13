@@ -14,48 +14,87 @@ struct ChatView: View {
         Group {
             if let vm { content(vm) } else { ProgressView() }
         }
-        .navigationTitle(conversation.title).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(conversation.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .background(Color(uiColor: .systemGroupedBackground))
         .onAppear { if vm==nil { vm=ChatViewModel(ctx:mctx, conversation:conversation, deps:deps) } }
     }
 
     @ViewBuilder
     private func content(_ vm: ChatViewModel) -> some View {
-        VStack(spacing:0) {
-            HStack {
-                Image(systemName: deps.isLoaded ? "cpu" : "cpu").foregroundStyle(deps.isLoaded ? .green : .orange)
-                Text(deps.isLoaded ? "真实模型已加载" : "未加载模型（去模型页）").font(.caption)
-                Spacer()
-                if let tps=vm.lastTokensPerSecond { Text(String(format:"%.1f tok/s", tps)).font(.caption2).foregroundStyle(.secondary) }
-            }
-            .padding(.horizontal).padding(.vertical,6).background(Color(uiColor:.systemGray6))
-            ScrollViewReader { p in
-                ScrollView {
-                    LazyVStack(spacing:10) {
+        ScrollViewReader { proxy in
+            ScrollView {
+                // GeometryReader 让消息少时沉底、消息多时正常滚动
+                GeometryReader { geo in
+                    VStack(spacing: 10) {
+                        Spacer(minLength: 0)
                         ForEach(messages) { m in MessageBubble(m:m).id(m.id) }
                         if vm.isGenerating || !vm.streamingText.isEmpty {
-                            HStack { Text(vm.streamingText.isEmpty ? "生成中…" : vm.streamingText).font(.body)
-                                .padding(8).background(Color(uiColor:.systemGray5)).clipShape(RoundedRectangle(cornerRadius:16))
-                                Spacer(minLength:40) }.id("stream")
+                            HStack(alignment:.top) {
+                                Text(vm.streamingText.isEmpty ? "生成中…" : vm.streamingText)
+                                    .font(.body)
+                                    .padding(.horizontal,12).padding(.vertical,8)
+                                    .background(Color(uiColor:.systemGray5))
+                                    .clipShape(RoundedRectangle(cornerRadius:16))
+                                if vm.isGenerating { ProgressView().controlSize(.small) }
+                                Spacer(minLength: 40)
+                            }.id("stream")
                         }
-                    }.padding()
+                    }
+                    .frame(width: geo.size.width, alignment: .bottom)
+                    .frame(minHeight: geo.size.height)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
                 }
-                .onAppear { if let l=messages.last { p.scrollTo(l.id, anchor:.bottom) } }
-                .onChange(of: messages.count) { _,_ in if let l=messages.last { withAnimation{p.scrollTo(l.id, anchor:.bottom)} } }
-                .onChange(of: vm.streamingText) { _,_ in p.scrollTo("stream", anchor:.bottom) }
+                .frame(minHeight: 0)
             }
-            Divider()
-            HStack(alignment:.bottom) {
-                TextField("输入消息…", text:Binding(get:{vm.inputText},set:{vm.inputText=$0}), axis:.vertical)
-                    .textFieldStyle(.roundedBorder).lineLimit(1...5).disabled(vm.isGenerating)
-                if vm.isGenerating {
-                    Button { vm.stop() } label: { Image(systemName:"stop.circle.fill").font(.title).foregroundStyle(.red) }
-                } else {
-                    Button { Task { await vm.send() } } label: { Image(systemName:"arrow.up.circle.fill").font(.title) }
-                        .disabled(!vm.canSend)
+            .onAppear { if let l=messages.last { proxy.scrollTo(l.id, anchor:.bottom) } }
+            .onChange(of: messages.count) { _,_ in
+                if let l=messages.last { withAnimation { proxy.scrollTo(l.id, anchor:.bottom) } }
+            }
+            .onChange(of: vm.streamingText) { _,_ in proxy.scrollTo("stream", anchor:.bottom) }
+        }
+        // 状态条固定在顶部
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "cpu").foregroundStyle(deps.isLoaded ? .green : .orange)
+                Text(deps.isLoaded ? "真实模型已加载" : "未加载模型（去模型页加载）")
+                    .font(.caption)
+                Spacer()
+                if let tps=vm.lastTokensPerSecond {
+                    Text(String(format:"%.1f tok/s", tps)).font(.caption2).foregroundStyle(.secondary)
                 }
-            }.padding().background(.bar)
-            if let e=vm.errorMessage { Text(e).font(.caption).foregroundStyle(.white).padding(8).background(.red) }
-            if let d=vm.diagnostics { ScrollView { Text(d).font(.system(size:9,design:.monospaced)).textSelection(.enabled) }.frame(maxHeight:120).background(Color(uiColor:.systemGray6)) }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            .background(Color(uiColor:.systemGray6))
+        }
+        // 输入框固定在底部（TabBar 之上），不占用聊天区比例
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if let e=vm.errorMessage {
+                    Text(e).font(.caption).foregroundStyle(.white).frame(maxWidth:.infinity, alignment:.leading)
+                        .padding(8).background(.red)
+                }
+                if let d=vm.diagnostics {
+                    ScrollView { Text(d).font(.system(size:9,design:.monospaced)).textSelection(.enabled) }
+                        .frame(maxHeight: 100).background(Color(uiColor:.systemGray6))
+                }
+                HStack(alignment:.bottom, spacing: 8) {
+                    TextField("输入消息…", text:Binding(get:{vm.inputText},set:{vm.inputText=$0}), axis:.vertical)
+                        .textFieldStyle(.roundedBorder).lineLimit(1...5).disabled(vm.isGenerating)
+                    if vm.isGenerating {
+                        Button { vm.stop() } label: {
+                            Image(systemName:"stop.circle.fill").font(.title).foregroundStyle(.red)
+                        }.frame(width: 40)
+                    } else {
+                        Button { Task { await vm.send() } } label: {
+                            Image(systemName:"arrow.up.circle.fill").font(.title)
+                        }.disabled(!vm.canSend).frame(width: 40)
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+            }
+            .background(.bar)
         }
     }
 }
