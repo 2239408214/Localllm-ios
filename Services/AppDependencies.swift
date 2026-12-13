@@ -14,7 +14,7 @@ final class AppDependencies {
         let p = settings.parameters
         let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool,Never>) in
             DispatchQueue.global(qos:.userInitiated).async {
-                let r = (try? self.bridge.loadModelAtPath(m.url.path, contextLength:Int32(p.contextLength))) ?? false
+                let r = self.bridge.loadModelAtPath(m.url.path, contextLength:Int32(p.contextLength))
                 c.resume(returning:r)
             }
         }
