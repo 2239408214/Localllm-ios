@@ -31,6 +31,11 @@ struct ChatView: View {
             Circle().fill(deps.isLoaded ? Color.green : Color.orange).frame(width: 8, height: 8)
             Text(deps.isLoaded ? "模型已加载 · 真实推理" : "未加载模型（去「模型」页加载）")
                 .font(.caption)
+            if deps.settings.breakArmorEnabled {
+                Text("破甲开启").font(.caption2).bold().foregroundColor(.red)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Color.red.opacity(0.15)).cornerRadius(6)
+            }
             Spacer()
             if let vm, let tps = vm.lastTokensPerSecond {
                 Text(String(format: "%.1f tok/s", tps)).font(.caption2).foregroundColor(.secondary)
