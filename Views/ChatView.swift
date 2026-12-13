@@ -96,7 +96,7 @@ struct ChatView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color(uiColor: .systemBar))
+            .background(Color(uiColor: .systemBackground))
         }
     }
 }
