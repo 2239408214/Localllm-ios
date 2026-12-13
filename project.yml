@@ -1,7 +1,7 @@
 name: LocalLLMApp
 options:
   deploymentTarget: "17.0"
-  bundleIdPrefix: com.local.v3
+  bundleIdPrefix: com.local.v4
 targets:
   LocalLLMApp:
     type: application
@@ -20,9 +20,9 @@ targets:
       configs:
         Debug:
           GENERATE_INFOPLIST_FILE: YES
-          INFOPLIST_KEY_CFBundleDisplayName: LocalLLM-v3
-          INFOPLIST_KEY_CFBundleVersion: "3"
-          INFOPLIST_KEY_CFBundleShortVersionString: "1.3"
+          INFOPLIST_KEY_CFBundleDisplayName: LocalLLM-v4
+          INFOPLIST_KEY_CFBundleVersion: "4"
+          INFOPLIST_KEY_CFBundleShortVersionString: "1.4"
           SWIFT_VERSION: "5.0"
           CODE_SIGNING_ALLOWED: NO
           OTHER_LDFLAGS:
@@ -42,9 +42,9 @@ targets:
           IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         Release:
           GENERATE_INFOPLIST_FILE: YES
-          INFOPLIST_KEY_CFBundleDisplayName: LocalLLM-v3
-          INFOPLIST_KEY_CFBundleVersion: "3"
-          INFOPLIST_KEY_CFBundleShortVersionString: "1.3"
+          INFOPLIST_KEY_CFBundleDisplayName: LocalLLM-v4
+          INFOPLIST_KEY_CFBundleVersion: "4"
+          INFOPLIST_KEY_CFBundleShortVersionString: "1.4"
           SWIFT_VERSION: "5.0"
           CODE_SIGNING_ALLOWED: NO
           OTHER_LDFLAGS:
