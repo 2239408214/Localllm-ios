@@ -24,6 +24,8 @@ targets:
             - "$(SRCROOT)/vendor/out/lib/libggml-cpu.a"
             - "$(SRCROOT)/vendor/out/lib/libggml-blas.a"
             - "-lc++"
+            - "-framework Accelerate"
+            - "-lpthread"
           HEADER_SEARCH_PATHS:
             - "$(SRCROOT)/vendor/out/include"
             - "$(SRCROOT)/src"
@@ -40,6 +42,8 @@ targets:
             - "$(SRCROOT)/vendor/out/lib/libggml-cpu.a"
             - "$(SRCROOT)/vendor/out/lib/libggml-blas.a"
             - "-lc++"
+            - "-framework Accelerate"
+            - "-lpthread"
           HEADER_SEARCH_PATHS:
             - "$(SRCROOT)/vendor/out/include"
             - "$(SRCROOT)/src"
