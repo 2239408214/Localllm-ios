@@ -18,7 +18,15 @@ struct ConversationListView: View {
                     }
                 }.buttonStyle(.plain)
             }
-            .onDelete { off in for i in off { mctx.delete(items[i]) }; try? mctx.save() }
+            .onDelete { off in
+                for i in off {
+                    let c = items[i]
+                    // 删除会话时：同时删除该会话的会话记忆，全局记忆保留。
+                    deps.memory?.deleteMemories(forConversationID: c.id)
+                    mctx.delete(c)
+                }
+                try? mctx.save()
+            }
         }
         .overlay { if items.isEmpty { ContentUnavailableView("暂无会话", systemImage:"bubble.left.and.bubble.right", description: Text("点右上角 ＋ 新建")) } }
         .toolbar { ToolbarItem(placement:.topBarTrailing) {
