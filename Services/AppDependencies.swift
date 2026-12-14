@@ -7,6 +7,7 @@ final class AppDependencies {
     let bridge = LlamaBridge()
     let modelManager = ModelManager()
     let settings = SettingsStore()
+    var memory: MemoryViewModel?
     private(set) var isLoaded = false
     private(set) var loadedModelID: UUID?
     private(set) var autoLoadStatus: String?
