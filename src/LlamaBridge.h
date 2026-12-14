@@ -14,6 +14,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// 卸载并释放模型/上下文。
 - (void)unload;
 
+/// 用当前 tokenizer 统计文本 token 数（纯计数，不 decode / 不采样）。
+/// 模型未加载时返回 -1（Swift 侧回退估算）。
+- (int)tokenCountForText:(NSString *)text;
+
 /// 生成：prompt 由 Swift 侧用 Qwen 模板拼好（桥接不读模板，与最小测试一致）。
 /// 每次调用清空 KV cache，逐 token 通过 onToken 回调（后台线程），cancelCheck 返回 YES 时中止。
 /// 返回完整文本；错误通过 NSError** 传出。
