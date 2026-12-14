@@ -13,6 +13,7 @@ struct LocalLLMApp: App {
                     await deps.autoLoadLastModel()
                 }
         }
-        .modelContainer(for: [Conversation.self, ChatMessage.self])
+        // 轻量迁移：新增 MemoryItem 与 ChatMessage.status，由 SwiftData 自动处理，不改现有会话/消息。
+        .modelContainer(for: [Conversation.self, ChatMessage.self, MemoryItem.self])
     }
 }
