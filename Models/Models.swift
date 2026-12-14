@@ -29,11 +29,32 @@ final class ChatMessage {
     var createdAt: Date
     var tokenCount: Int
     var elapsed: Double
+    var status: String?   // streaming / completed / cancelled / failed（nil=completed，轻量迁移）
     var conversation: Conversation?
     init(id: UUID = UUID(), role: String = "user", content: String = "", createdAt: Date = Date(),
-         tokenCount: Int = 0, elapsed: Double = 0) {
+         tokenCount: Int = 0, elapsed: Double = 0, status: String? = nil) {
         self.id=id; self.role=role; self.content=content; self.createdAt=createdAt
-        self.tokenCount=tokenCount; self.elapsed=elapsed
+        self.tokenCount=tokenCount; self.elapsed=elapsed; self.status=status
+    }
+}
+
+/// 长期记忆。sourceConversationID == nil 表示全局记忆，否则为会话记忆。
+@Model
+final class MemoryItem {
+    var id: UUID
+    var content: String
+    var createdAt: Date
+    var updatedAt: Date
+    var isEnabled: Bool
+    var sourceConversationID: UUID?
+    var sourceMessageID: UUID?
+    var memoryType: String   // "fact" / "preference" / "note"
+    init(id: UUID = UUID(), content: String = "", createdAt: Date = Date(), updatedAt: Date = Date(),
+         isEnabled: Bool = true, sourceConversationID: UUID? = nil, sourceMessageID: UUID? = nil,
+         memoryType: String = "fact") {
+        self.id=id; self.content=content; self.createdAt=createdAt; self.updatedAt=updatedAt
+        self.isEnabled=isEnabled; self.sourceConversationID=sourceConversationID
+        self.sourceMessageID=sourceMessageID; self.memoryType=memoryType
     }
 }
 
