@@ -42,17 +42,20 @@ final class ChatMessage {
 @Model
 final class MemoryItem {
     var id: UUID
-    var content: String
+    var content: String      // 完整事实，例如"用户让助手记住数字 8888"
+    var summary: String      // 短摘要，用于展示/匹配
     var createdAt: Date
     var updatedAt: Date
     var isEnabled: Bool
     var sourceConversationID: UUID?
     var sourceMessageID: UUID?
-    var memoryType: String   // "fact" / "preference" / "note"
-    init(id: UUID = UUID(), content: String = "", createdAt: Date = Date(), updatedAt: Date = Date(),
+    var memoryType: String   // "fact" / "preference" / "plan" / "note"
+    init(id: UUID = UUID(), content: String = "", summary: String = "",
+         createdAt: Date = Date(), updatedAt: Date = Date(),
          isEnabled: Bool = true, sourceConversationID: UUID? = nil, sourceMessageID: UUID? = nil,
          memoryType: String = "fact") {
-        self.id=id; self.content=content; self.createdAt=createdAt; self.updatedAt=updatedAt
+        self.id=id; self.content=content; self.summary=summary
+        self.createdAt=createdAt; self.updatedAt=updatedAt
         self.isEnabled=isEnabled; self.sourceConversationID=sourceConversationID
         self.sourceMessageID=sourceMessageID; self.memoryType=memoryType
     }
