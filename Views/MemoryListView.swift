@@ -35,7 +35,10 @@ struct MemoryListView: View {
                             Image(systemName: item.isEnabled ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(item.isEnabled ? .green : .secondary)
                                 .onTapGesture { item.isEnabled.toggle(); try? mctx.save() }
-                            Text(item.content).font(.body)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.summary.isEmpty ? item.content : item.summary).font(.body)
+                                if !item.summary.isEmpty { Text(item.content).font(.caption2).foregroundStyle(.secondary) }
+                            }
                         }
                         HStack {
                             Text(item.sourceConversationID == nil ? "全局" : "会话记忆")
