@@ -138,8 +138,8 @@ final class MemoryViewModel {
 
     /// token 统计：用当前 tokenizer；未加载时按中英混合估算。
     func tokenCount(_ text: String) -> Int {
-        let n = bridge.tokenCountForText(text)
-        if n >= 0 { return n }
+        let n = bridge.tokenCount(forText: text)
+        if n >= 0 { return Int(n) }
         // 回退估算：中文约1字/token，英文约4字符/token
         var chinese = 0, other = 0
         for ch in text { if ch.unicodeScalars.first?.value ?? 0 > 0x4E00 { chinese += 1 } else { other += 1 } }
