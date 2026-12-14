@@ -16,6 +16,18 @@ struct ChatView: View {
         VStack(spacing: 0) {
             statusBar
             messageArea
+            if let vm, let pending = vm.pendingMemory {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("待保存记忆：\(pending.content)")
+                        .font(.caption)
+                    HStack(spacing: 12) {
+                        Button("保存") { vm.confirmPendingMemory() }
+                        Button("取消", role: .cancel) { vm.cancelPendingMemory() }
+                    }.font(.caption)
+                }
+                .padding(10)
+                .background(Color.yellow.opacity(0.15))
+            }
             inputBar
         }
         .navigationTitle(conversation.title)
