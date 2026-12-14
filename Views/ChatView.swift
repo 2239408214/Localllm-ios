@@ -16,7 +16,7 @@ struct ChatView: View {
         VStack(spacing: 0) {
             statusBar
             messageArea
-            if !vm.injectionInfo.isEmpty {
+            if let vm, !vm.injectionInfo.isEmpty {
                 Text(vm.injectionInfo).font(.caption2).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14).padding(.vertical, 3)
