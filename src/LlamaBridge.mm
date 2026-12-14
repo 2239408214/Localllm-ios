@@ -73,6 +73,14 @@ static NSError *Err(NSString *msg) {
     _vocab = nullptr;
 }
 
+- (int)tokenCountForText:(NSString *)text {
+    if (!_vocab) return -1;   // 未加载模型，Swift 侧回退估算
+    std::string s([text UTF8String]);
+    int32_t n = llama_tokenize(_vocab, s.data(), (int32_t)s.size(), nullptr, 0, true, true);
+    if (n < 0) n = -n;
+    return (int)n;
+}
+
 - (nullable NSString *)generateWithPrompt:(NSString *)prompt
                                maxTokens:(int32_t)maxTokens
                              temperature:(float)temperature
